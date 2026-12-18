@@ -16,8 +16,12 @@ import {
   CheckCircle,
   Menu,
   X,
+
   RefreshCw,
 } from "lucide-react";
+
+const API_URL =
+  import.meta.env.VITE_API_URL || "http://localhost:5000";
 
 function App() {
   const [emailList, setEmailList] = useState([]);
@@ -45,9 +49,7 @@ function App() {
       setLoading(true);
       setError("");
 
-      const response = await fetch(
-        "http://localhost:5000/api/emails"
-      );
+      const response = await fetch(`${API_URL}/api/emails`);
 
       if (!response.ok) {
         throw new Error("Failed to fetch emails");
@@ -78,7 +80,7 @@ useEffect(() => {
 
       // Then, automatically classify pending emails
       const response = await fetch(
-        "http://localhost:5000/api/auto-classify",
+        `${API_URL}/api/auto-classify`,
         {
           method: "POST",
           headers: {
@@ -240,7 +242,7 @@ const selectEmail = (email) => {
 const updateEmailStatus = async (email, updates) => {
   try {
     const response = await fetch(
-      `http://localhost:5000/api/emails/${email.id}`,
+      `${API_URL}/api/emails/${email.id}`,
       {
         method: "PATCH",
         headers: {
@@ -289,7 +291,7 @@ const sendEmail = async () => {
 
     if (editingDraftId) {
       response = await fetch(
-        `http://localhost:5000/api/emails/${editingDraftId}`,
+        `${API_URL}/api/emails/${editingDraftId}`,
         {
           method: "PATCH",
           headers: {
@@ -306,7 +308,7 @@ const sendEmail = async () => {
       );
     } else {
       response = await fetch(
-        "http://localhost:5000/api/send-email",
+        `${API_URL}/api/send-email`,
         {
           method: "POST",
           headers: {
@@ -357,7 +359,7 @@ const saveDraft = async () => {
 
     if (editingDraftId) {
       response = await fetch(
-        `http://localhost:5000/api/emails/${editingDraftId}`,
+        `	${API_URL}/api/emails/${editingDraftId}`,
         {
           method: "PATCH",
           headers: {
@@ -374,7 +376,7 @@ const saveDraft = async () => {
       );
     } else {
       response = await fetch(
-        "http://localhost:5000/api/save-draft",
+        `${API_URL}/api/save-draft`,
         {
           method: "POST",
           headers: {
@@ -419,7 +421,7 @@ const deleteDraft = async () => {
 
   try {
     const response = await fetch(
-      `http://localhost:5000/api/emails/${editingDraftId}`,
+      `${API_URL}/api/emails/${editingDraftId}`,
       {
         method: "PATCH",
         headers: {
@@ -469,7 +471,7 @@ const generateReply = async () => {
     setReply("");
 
     const response = await fetch(
-      "http://localhost:5000/api/generate-reply",
+      `${API_URL}/api/generate-reply`,
       {
         method: "POST",
         headers: {
@@ -515,7 +517,7 @@ const analyzePriority = async () => {
     setAnalysisReason("");
 
     const response = await fetch(
-      "http://localhost:5000/api/prioritize-email",
+      `${API_URL}/api/prioritize-email`,
       {
         method: "POST",
         headers: {
