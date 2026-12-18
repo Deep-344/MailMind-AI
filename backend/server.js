@@ -1,13 +1,44 @@
 
 const express = require("express");
 const cors = require("cors");
+const { rateLimit } = require("express-rate-limit");
 require("dotenv").config();
 
 const { GoogleGenAI } = require("@google/genai");
 const mongoose = require("mongoose");
 const Email = require("./models/Email");
 
+
+
 const app = express();
+
+app.set("trust proxy", 1);
+
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 100,
+  message: {
+    message: "Too many requests. Please try again later."
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+app.use("/api", apiLimiter);
+
+const aiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 3,
+  message: {
+    message: "AI request limit reached. Please wait one minute."
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+app.use("/api/prioritize-email", aiLimiter);
+app.use("/api/generate-reply", aiLimiter);
+app.use("/api/auto-classify", aiLimiter);
 
 app.use(cors());
 app.use(express.json());
