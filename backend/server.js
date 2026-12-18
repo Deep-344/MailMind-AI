@@ -2,6 +2,7 @@
 const express = require("express");
 const cors = require("cors");
 const { rateLimit } = require("express-rate-limit");
+const jwt = require("jsonwebtoken");
 require("dotenv").config();
 
 const { GoogleGenAI } = require("@google/genai");
@@ -9,10 +10,36 @@ const mongoose = require("mongoose");
 const Email = require("./models/Email");
 
 
+const GEMINI_MAX_REQUESTS = 3;
+const GEMINI_WINDOW_MS = 60 * 1000;
+
+let geminiRequestTimes = [];
+
+const checkGeminiQuota = () => {
+  const now = Date.now();
+
+  geminiRequestTimes = geminiRequestTimes.filter(
+    (time) => now - time < GEMINI_WINDOW_MS
+  );
+
+  if (geminiRequestTimes.length >= GEMINI_MAX_REQUESTS) {
+    const error = new Error(
+      "AI limit reached. Please wait one minute."
+    );
+
+    error.status = 429;
+    throw error;
+  }
+
+  geminiRequestTimes.push(now);
+};
 
 const app = express();
 
 app.set("trust proxy", 1);
+
+app.use(cors());
+app.use(express.json());
 
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -25,6 +52,77 @@ const apiLimiter = rateLimit({
 });
 
 app.use("/api", apiLimiter);
+
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  message: {
+    message: "Too many login attempts. Try again later."
+  }
+});
+
+app.post("/api/login", loginLimiter, (req, res) => {
+  const { password } = req.body || {};
+
+  if (!process.env.JWT_SECRET || !process.env.DEMO_PASSWORD) {
+    return res.status(503).json({
+      message: "Authentication is not configured."
+    });
+  }
+
+  if (password !== process.env.DEMO_PASSWORD) {
+    return res.status(401).json({
+      message: "Invalid password"
+    });
+  }
+
+  const token = jwt.sign(
+    { role: "demo" },
+    process.env.JWT_SECRET,
+    { expiresIn: "2h", algorithm: "HS256" }
+  );
+
+  res.json({
+    message: "Login successful",
+    token
+  });
+});
+
+const authenticateToken = (req, res, next) => {
+  const authHeader = req.headers.authorization;
+
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    return res.status(401).json({
+      message: "Login required"
+    });
+  }
+
+  const token = authHeader.split(" ")[1];
+
+  try {
+    const decoded = jwt.verify(
+      token,
+      process.env.JWT_SECRET,
+      { algorithms: ["HS256"] }
+    );
+
+    if (decoded.role !== "demo") {
+      return res.status(403).json({
+        message: "Access denied"
+      });
+    }
+
+    req.user = decoded;
+    next();
+
+  } catch (error) {
+    return res.status(401).json({
+      message: "Invalid or expired token"
+    });
+  }
+};
+
+app.use("/api", authenticateToken);
 
 const aiLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -39,9 +137,6 @@ const aiLimiter = rateLimit({
 app.use("/api/prioritize-email", aiLimiter);
 app.use("/api/generate-reply", aiLimiter);
 app.use("/api/auto-classify", aiLimiter);
-
-app.use(cors());
-app.use(express.json());
 
 // Sample email data
 const emails = [
@@ -300,6 +395,7 @@ Do not include explanations or analysis.
 `;
 
 
+    checkGeminiQuota();
     const response = await ai.interactions.create({
       model: "gemini-3.8-flash",
       input: prompt,
@@ -375,7 +471,7 @@ Return ONLY valid JSON in this exact format:
   "reason": "The email contains an interview invitation."
 }
 `;
-
+    checkGeminiQuota();
     const response = await ai.interactions.create({
       model: "gemini-3.8-flash",
       input: prompt,
@@ -435,22 +531,21 @@ Return ONLY valid JSON in this exact format:
     });
 
   } catch (error) {
-    console.error("AI Prioritization Error:", error);
-
-    if (
-      error.status === 429 ||
-      error.code === "too_many_requests"
-    ) {
-      return res.status(429).json({
-        message: "AI request limit reached. Please try again later.",
-      });
-    }
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to prioritize email.",
+  if (
+    error.status === 429 ||
+    error.code === "too_many_requests"
+  ) {
+    return res.status(429).json({
+      message: "AI request limit reached. Please wait one minute."
     });
   }
+
+  console.error("AI Prioritization Error:", error);
+
+  res.status(500).json({
+    message: "Email prioritization failed."
+  });
+}
 });
 
 
@@ -459,7 +554,7 @@ app.post("/api/auto-classify", async (req, res) => {
     // Find emails that have not been analyzed yet
     const pendingEmails = await Email.find({
       analyzed: { $ne: true },
-    });
+    }).limit(3);
 
     if (pendingEmails.length === 0) {
       return res.json({
@@ -505,8 +600,8 @@ Return ONLY valid JSON:
   "priority": "High",
   "category": "Interview"
 }
-`;
-
+`;  
+          checkGeminiQuota();
         const response = await ai.interactions.create({
           model: "gemini-3.8-flash",
           input: prompt,

@@ -16,7 +16,7 @@ import {
   CheckCircle,
   Menu,
   X,
-
+  LogOut,
   RefreshCw,
 } from "lucide-react";
 
@@ -24,6 +24,15 @@ const API_URL =
   import.meta.env.VITE_API_URL || "http://localhost:5000";
 
 function App() {
+      const [token, setToken] = useState(
+        () => sessionStorage.getItem("mailmind_token") || ""
+      );
+
+      const [password, setPassword] = useState("");
+      const [loginError, setLoginError] = useState("");
+      const [loggingIn, setLoggingIn] = useState(false);
+
+
   const [emailList, setEmailList] = useState([]);
   const [selectedEmail, setSelectedEmail] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -43,13 +52,72 @@ function App() {
   const [sortBy, setSortBy] = useState("latest");
   const [generatingReply, setGeneratingReply] = useState(false);
 
+      const handleLogin = async (e) => {
+  e.preventDefault();
+
+  setLoggingIn(true);
+  setLoginError("");
+
+  try {
+    const response = await authFetch(`${API_URL}/api/login`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ password }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.message || "Login failed");
+    }
+
+    sessionStorage.setItem("mailmind_token", data.token);
+    setToken(data.token);
+    setPassword("");
+
+  } catch (error) {
+    setLoginError(error.message);
+  } finally {
+    setLoggingIn(false);
+  }
+};
+
+const handleLogout = () => {
+  sessionStorage.removeItem("mailmind_token");
+  setToken("");
+  setPassword("");
+  setEmailList([]);
+  setSelectedEmail(null);
+};
+
+const authFetch = async (url, options = {}) => {
+  const headers = new Headers(options.headers);
+
+  headers.set("Authorization", `Bearer ${token}`);
+
+  const response = await fetch(url, {
+    ...options,
+    headers,
+  });
+
+  if (response.status === 401) {
+    handleLogout();
+    throw new Error("Session expired. Please login again.");
+  }
+
+  return response;
+};
+
+
   // Fetch emails from backend
   const fetchEmails = async () => {
     try {
       setLoading(true);
       setError("");
 
-      const response = await fetch(`${API_URL}/api/emails`);
+      const response = await authFetch(`${API_URL}/api/emails`);
 
       if (!response.ok) {
         throw new Error("Failed to fetch emails");
@@ -73,40 +141,10 @@ function App() {
 
   
 useEffect(() => {
-  const loadEmails = async () => {
-    try {
-      // First, fetch emails from MongoDB
-      await fetchEmails();
+  if (!token) return;
 
-      // Then, automatically classify pending emails
-      const response = await fetch(
-        `${API_URL}/api/auto-classify`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.message || "Classification failed");
-      }
-
-      console.log("Auto Classification:", data);
-
-      // Refresh dashboard with updated priorities
-      await fetchEmails();
-
-    } catch (error) {
-      console.error("Automatic Classification Error:", error);
-    }
-  };
-
-  loadEmails();
-}, []);
+  fetchEmails();
+}, [token]);
 
 
 
@@ -241,7 +279,7 @@ const selectEmail = (email) => {
 
 const updateEmailStatus = async (email, updates) => {
   try {
-    const response = await fetch(
+    const response = await authFetch(
       `${API_URL}/api/emails/${email.id}`,
       {
         method: "PATCH",
@@ -290,7 +328,7 @@ const sendEmail = async () => {
     let response;
 
     if (editingDraftId) {
-      response = await fetch(
+      response = await authFetch(
         `${API_URL}/api/emails/${editingDraftId}`,
         {
           method: "PATCH",
@@ -307,7 +345,7 @@ const sendEmail = async () => {
         }
       );
     } else {
-      response = await fetch(
+      response = await authFetch(
         `${API_URL}/api/send-email`,
         {
           method: "POST",
@@ -358,7 +396,7 @@ const saveDraft = async () => {
     let response;
 
     if (editingDraftId) {
-      response = await fetch(
+      response = await authFetch(
         `	${API_URL}/api/emails/${editingDraftId}`,
         {
           method: "PATCH",
@@ -375,7 +413,7 @@ const saveDraft = async () => {
         }
       );
     } else {
-      response = await fetch(
+      response = await authFetch(
         `${API_URL}/api/save-draft`,
         {
           method: "POST",
@@ -420,7 +458,7 @@ const deleteDraft = async () => {
   if (!confirmDelete) return;
 
   try {
-    const response = await fetch(
+    const response = await authFetch(
       `${API_URL}/api/emails/${editingDraftId}`,
       {
         method: "PATCH",
@@ -470,7 +508,7 @@ const generateReply = async () => {
     setGenerated(false);
     setReply("");
 
-    const response = await fetch(
+    const response = await authFetch(
       `${API_URL}/api/generate-reply`,
       {
         method: "POST",
@@ -516,7 +554,7 @@ const analyzePriority = async () => {
     setAnalyzing(true);
     setAnalysisReason("");
 
-    const response = await fetch(
+    const response = await authFetch(
       `${API_URL}/api/prioritize-email`,
       {
         method: "POST",
@@ -579,6 +617,71 @@ const analyzePriority = async () => {
   const mediumPriorityEmails = emailList.filter(
     (email) => email.priority === "Medium"
   ).length;
+
+
+  if (!token) {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-slate-100 p-4">
+
+      <div className="w-full max-w-md rounded-2xl bg-white p-8 shadow-xl">
+
+        <div className="mb-8 text-center">
+          <Sparkles
+            size={42}
+            className="mx-auto mb-4 text-indigo-600"
+          />
+
+          <h1 className="text-3xl font-bold text-indigo-600">
+            MailMind AI
+          </h1>
+
+          <p className="mt-2 text-slate-500">
+            AI-Powered Email Management
+          </p>
+        </div>
+
+        <form onSubmit={handleLogin} className="space-y-5">
+
+          <div>
+            <label className="mb-2 block font-medium text-slate-700">
+              Demo Password
+            </label>
+
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Enter your password"
+              required
+              className="w-full rounded-lg border p-3 outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          {loginError && (
+            <p className="text-sm text-red-600">
+              {loginError}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={loggingIn}
+            className="w-full rounded-lg bg-indigo-600 p-3 font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+          >
+            {loggingIn ? "Logging in..." : "Login"}
+          </button>
+
+        </form>
+
+        <p className="mt-6 text-center text-sm text-slate-400">
+          Secure Demo Access
+        </p>
+
+      </div>
+    </div>
+  );
+}
+
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-800">
@@ -690,6 +793,13 @@ const analyzePriority = async () => {
               Your emails are organized with smart prioritization.
             </p>
           </div>
+          <button
+              onClick={handleLogout}
+              className="mt-6 flex w-full items-center gap-3 rounded-lg px-4 py-3 text-red-600 transition hover:bg-red-50"
+            >
+              <LogOut size={20} />
+              Logout
+            </button>
         </aside>
 
         {/* Mobile Overlay */}
